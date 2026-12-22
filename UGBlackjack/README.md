@@ -24,7 +24,7 @@ That writes `build/libs/UGBlackjack-1.0.0.jar` and copies it to `%USERPROFILE%\.
 
 ## Vita Hub
 
-[VitaLitePlugins](https://github.com/Tonic-Box/VitaLitePlugins) only stores the manifest. To publish on the official hub, put this repo public and send TonicBox the link. For a fork of the hub, add this to `catalog.json`:
+In the client's Vita Hub, add the repository `IamZoY/VitaUGPlugins`. The hub loads `plugins.json` from the root of that repo and downloads the jar from the GitHub release. `hub-catalog-entry.json` is only a snippet for a fork of [VitaLitePlugins](https://github.com/Tonic-Box/VitaLitePlugins). To publish on the official hub, send TonicBox that snippet. For a fork of the hub, add this to `catalog.json`:
 
 ```json
 {
