@@ -34,6 +34,13 @@ public class UGAgilityOverlay extends OverlayPanel
 			.right(plugin.status())
 			.rightColor(plugin.isRunning() ? Color.GREEN : Color.LIGHT_GRAY)
 			.build());
+		if (plugin.isRunning())
+		{
+			panelComponent.getChildren().add(LineComponent.builder()
+				.left("Marks/hr")
+				.right(Integer.toString(plugin.marksPerHour()))
+				.build());
+		}
 		return super.render(graphics);
 	}
 }

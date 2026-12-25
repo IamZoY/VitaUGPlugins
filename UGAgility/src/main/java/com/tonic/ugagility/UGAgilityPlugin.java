@@ -7,6 +7,8 @@ import com.tonic.api.entities.TileItemAPI;
 import com.tonic.api.entities.TileObjectAPI;
 import com.tonic.api.game.CombatAPI;
 import com.tonic.api.game.MovementAPI;
+import com.tonic.api.game.SkillAPI;
+import com.tonic.api.widgets.BankAPI;
 import com.tonic.api.widgets.InventoryAPI;
 import com.tonic.api.widgets.MagicAPI;
 import com.tonic.data.magic.spellbooks.Standard;
@@ -23,6 +25,7 @@ import java.util.concurrent.ThreadLocalRandom;
 import javax.inject.Inject;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
+import net.runelite.api.Skill;
 import net.runelite.api.MenuAction;
 import net.runelite.api.MenuEntry;
 import net.runelite.api.coords.WorldPoint;
@@ -30,6 +33,7 @@ import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
 import net.runelite.api.events.HitsplatApplied;
 import net.runelite.api.events.MenuEntryAdded;
+import net.runelite.api.gameval.ObjectID;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.plugins.PluginDescriptor;
@@ -56,7 +60,17 @@ public class UGAgilityPlugin extends VitaPlugin
 	private static final WorldPoint POLL_DELAY = new WorldPoint(3363, 2998, 0);
 	private static final WorldPoint RELLEKKA_DELAY = new WorldPoint(2653, 3676, 0);
 	private static final int PRIF_PORTAL_ANIMATION = 8456;
+	private static final int PRIF_PORTAL_VARBIT = 9298;
 	private static final int MARK_OF_GRACE = 11849;
+	private static final int[] PRIF_PORTALS = {
+		ObjectID.PRIF_AGILITY_SHORTCUT_PORTAL_1,
+		ObjectID.PRIF_AGILITY_SHORTCUT_PORTAL_2,
+		ObjectID.PRIF_AGILITY_SHORTCUT_PORTAL_3,
+		ObjectID.PRIF_AGILITY_SHORTCUT_PORTAL_4,
+		ObjectID.PRIF_AGILITY_SHORTCUT_PORTAL_5,
+		ObjectID.PRIF_AGILITY_SHORTCUT_PORTAL_6
+	};
+	private static final WorldPoint SEERS_TELEPORT = new WorldPoint(2705, 3463, 0);
 
 	@Inject private UGAgilityConfig config;
 	@Inject private Client client;
@@ -80,6 +94,9 @@ public class UGAgilityPlugin extends VitaPlugin
 	private boolean skipAlchThisMove;
 	private boolean wasMoving;
 	private boolean wasOnDelayTile;
+	private boolean restockGaveUp;
+	private int marksCollected;
+	private long runStartedAt;
 
 	@Provides
 	UGAgilityConfig provideConfig(ConfigManager configManager)
@@ -132,9 +149,29 @@ public class UGAgilityPlugin extends VitaPlugin
 		return courseLabel;
 	}
 
+	int marksPerHour()
+	{
+		if (!running || runStartedAt <= 0 || marksCollected <= 0)
+		{
+			return 0;
+		}
+		long elapsed = System.currentTimeMillis() - runStartedAt;
+		if (elapsed < 1000)
+		{
+			return 0;
+		}
+		return (int) (marksCollected * 3600000L / elapsed);
+	}
+
 	void setRunning(boolean value)
 	{
 		running = value;
+		if (value)
+		{
+			runStartedAt = System.currentTimeMillis();
+			marksCollected = 0;
+			restockGaveUp = false;
+		}
 		if (value && config.useBreaks())
 		{
 			breakHandler.start(this);
@@ -223,6 +260,40 @@ public class UGAgilityPlugin extends VitaPlugin
 				status = "Waiting";
 				return;
 			}
+		}
+
+		if (config.stopAt() > 0 && CombatAPI.getHealth() <= config.stopAt())
+		{
+			status = "Hitpoints low";
+			setRunning(false);
+			return;
+		}
+		if (tryPie())
+		{
+			reactionRolled = false;
+			nextActionTick = now + 2 + roll(0, config.varyTiming() ? 1 : 0);
+			status = "Summer pie";
+			return;
+		}
+		if (tryTeleport(course, here))
+		{
+			reactionRolled = false;
+			nextActionTick = now + 3 + roll(0, config.varyTiming() ? 2 : 0);
+			status = "Seers teleport";
+			return;
+		}
+		if (tryRestock(course, here))
+		{
+			reactionRolled = false;
+			nextActionTick = now + 2;
+			return;
+		}
+		if (config.pickupCoins() && tryCoins(course, here))
+		{
+			reactionRolled = false;
+			nextActionTick = now + 1 + roll(1, config.varyTiming() ? 2 : 1);
+			status = "Coins";
+			return;
 		}
 
 		if (config.autoEat() && tryEat())
@@ -392,8 +463,13 @@ public class UGAgilityPlugin extends VitaPlugin
 		{
 			return false;
 		}
+		if (course == CourseData.ARDOUGNE && config.markStack() > 1 && mark.getQuantity() < config.markStack())
+		{
+			return false;
+		}
 		ClickManagerUtil.queueClickBox(mark);
 		mark.interact("Take");
+		marksCollected++;
 		return true;
 	}
 
@@ -454,10 +530,8 @@ public class UGAgilityPlugin extends VitaPlugin
 	{
 		if (course == CourseData.PRIFDDINAS)
 		{
-			TileObjectEx portal = TileObjectAPI.search()
-				.keepIf(object -> object.getAnimation() == PRIF_PORTAL_ANIMATION)
-				.nearest();
-			if (portal != null && portal.getWorldPoint() != null && portal.getWorldPoint().distanceTo(here) <= 15)
+			TileObjectEx portal = prifPortal(here);
+			if (portal != null)
 			{
 				return portal;
 			}
@@ -631,6 +705,222 @@ public class UGAgilityPlugin extends VitaPlugin
 		reactionRolled = false;
 		skipAlchThisMove = false;
 		skipMarksUntil = 0;
+		restockGaveUp = false;
+		marksCollected = 0;
+		runStartedAt = 0;
+	}
+
+	private boolean tryPie()
+	{
+		if (!config.summerPie())
+		{
+			return false;
+		}
+		int agility = SkillAPI.getBoostedLevel(Skill.AGILITY);
+		ItemEx pie = pieItem();
+		if (pie == null)
+		{
+			if (config.stopWithoutPies() && agility < config.pieLevel())
+			{
+				status = "Out of summer pies";
+				setRunning(false);
+			}
+			return false;
+		}
+		if (agility >= config.pieLevel())
+		{
+			return false;
+		}
+		pie.interact("Eat");
+		return true;
+	}
+
+	private ItemEx pieItem()
+	{
+		ItemEx whole = InventoryAPI.search().withName("Summer pie").first();
+		if (whole != null)
+		{
+			return whole;
+		}
+		return InventoryAPI.search().withName("Half a summer pie").first();
+	}
+
+	private boolean tryTeleport(CourseData course, WorldPoint here)
+	{
+		if (!config.camelotTeleport() || course != CourseData.SEERS || here.getPlane() != 0)
+		{
+			return false;
+		}
+		if (here.distanceTo(SEERS_TELEPORT) <= 10)
+		{
+			return false;
+		}
+		TileObjectEx wall = TileObjectAPI.search().withId(ObjectID.ROOFTOPS_SEERS_WALLCLIMB).nearest();
+		if (wall != null && wall.getWorldPoint() != null && wall.getWorldPoint().distanceTo(here) <= 20)
+		{
+			return false;
+		}
+		if (!Standard.SEERS_TELEPORT.canCast())
+		{
+			return false;
+		}
+		MagicAPI.cast(Standard.SEERS_TELEPORT);
+		return true;
+	}
+
+	private boolean tryRestock(CourseData course, WorldPoint here)
+	{
+		if (!config.bankRestock() || !config.highAlch() || restockGaveUp || course.bankObjectId() == 0 || here.getPlane() != 0)
+		{
+			if (BankAPI.isOpen())
+			{
+				BankAPI.close();
+				return true;
+			}
+			return false;
+		}
+		boolean needRunes = InventoryAPI.search().withName("Nature rune").count() == 0;
+		boolean needItem = alchItem() == null && split(config.alchItems()).length > 0;
+		if (!needRunes && !needItem)
+		{
+			if (BankAPI.isOpen())
+			{
+				BankAPI.close();
+				return true;
+			}
+			return false;
+		}
+		if (!BankAPI.isOpen())
+		{
+			TileObjectEx booth = TileObjectAPI.search().withId(course.bankObjectId()).nearest();
+			if (booth == null || booth.getWorldPoint() == null || booth.getWorldPoint().distanceTo(here) > 30)
+			{
+				return false;
+			}
+			ClickManagerUtil.queueClickBox(booth);
+			booth.interact("Bank");
+			status = "Restocking";
+			return true;
+		}
+		ItemEx junk = junkItem();
+		if (junk != null)
+		{
+			BankAPI.deposit(junk.getId(), -1);
+			status = "Restocking";
+			return true;
+		}
+		if (needRunes)
+		{
+			if (!BankAPI.contains("Nature rune"))
+			{
+				restockGaveUp = true;
+				status = "Out of nature runes";
+				BankAPI.close();
+				return true;
+			}
+			BankAPI.withdraw("Nature rune", -1, false);
+			status = "Restocking";
+			return true;
+		}
+		String alchName = split(config.alchItems())[0];
+		if (!BankAPI.contains(alchName))
+		{
+			restockGaveUp = true;
+			status = "Out of alch items";
+			BankAPI.close();
+			return true;
+		}
+		BankAPI.withdraw(alchName, -1, true);
+		status = "Restocking";
+		return true;
+	}
+
+	private boolean tryCoins(CourseData course, WorldPoint here)
+	{
+		TileItemEx coins = TileItemAPI.search().withName("Coins").nearest();
+		if (coins == null || coins.getWorldPoint() == null || InventoryAPI.isFull())
+		{
+			return false;
+		}
+		if (coins.getWorldPoint().distanceTo(here) > 2)
+		{
+			return false;
+		}
+		ObstacleStep step = course.stepAt(here);
+		if (step != null && !step.contains(coins.getWorldPoint()))
+		{
+			return false;
+		}
+		ClickManagerUtil.queueClickBox(coins);
+		coins.interact("Take");
+		return true;
+	}
+
+	private ItemEx junkItem()
+	{
+		for (ItemEx item : InventoryAPI.search().collect())
+		{
+			if (item.getName() != null && !keepItem(item.getName()))
+			{
+				return item;
+			}
+		}
+		return null;
+	}
+
+	private boolean keepItem(String name)
+	{
+		String lower = name.toLowerCase();
+		if (lower.contains("nature rune") || lower.contains("law rune") || lower.contains("mark of grace")
+			|| lower.contains("summer pie") || lower.contains("stamina") || lower.contains("energy potion")
+			|| lower.contains("jug of wine"))
+		{
+			return true;
+		}
+		for (String food : split(config.foods()))
+		{
+			if (lower.equals(food.toLowerCase()))
+			{
+				return true;
+			}
+		}
+		for (String alch : split(config.alchItems()))
+		{
+			if (lower.equals(alch.toLowerCase()))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private TileObjectEx prifPortal(WorldPoint here)
+	{
+		int value = client.getVarbitValue(PRIF_PORTAL_VARBIT);
+		if (value >= 1 && value <= PRIF_PORTALS.length)
+		{
+			TileObjectEx portal = TileObjectAPI.search().withId(PRIF_PORTALS[value - 1]).nearest();
+			if (portal != null && portal.getWorldPoint() != null && portal.getWorldPoint().distanceTo(here) <= 20)
+			{
+				return portal;
+			}
+		}
+		TileObjectEx animated = TileObjectAPI.search()
+			.keepIf(object -> object.getAnimation() == PRIF_PORTAL_ANIMATION)
+			.nearest();
+		if (animated != null && animated.getWorldPoint() != null && animated.getWorldPoint().distanceTo(here) <= 15)
+		{
+			return animated;
+		}
+		return null;
+	}
+
+	private static int weighted(int min, int max)
+	{
+		int target = (Math.min(min, max) + Math.max(min, max)) / 2;
+		int first = roll(min, max);
+		int second = roll(min, max);
+		return Math.abs(first - target) <= Math.abs(second - target) ? first : second;
 	}
 
 	private int rollReaction(boolean urgent)
@@ -643,7 +933,9 @@ public class UGAgilityPlugin extends VitaPlugin
 		{
 			return roll(0, 1);
 		}
-		int wait = roll(config.reactMin(), config.reactMax());
+		int wait = config.weightedTiming()
+			? weighted(config.reactMin(), config.reactMax())
+			: roll(config.reactMin(), config.reactMax());
 		if (rollPercent() < config.longPause())
 		{
 			wait += roll(2, 4);

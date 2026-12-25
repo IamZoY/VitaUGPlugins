@@ -118,6 +118,11 @@ public class SidePanel extends PluginPanel
 
 	private void refresh()
 	{
+		if (running && !plugin.isRunning())
+		{
+			SwingUtilities.invokeLater(this::stop);
+			return;
+		}
 		if (!running)
 		{
 			return;

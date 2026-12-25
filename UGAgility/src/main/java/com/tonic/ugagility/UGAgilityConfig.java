@@ -192,10 +192,112 @@ public interface UGAgilityConfig extends Config
 	}
 
 	@ConfigItem(
+		keyName = "weightedTiming",
+		name = "Weighted timing",
+		description = "Cluster the random wait around the middle of the min and max, instead of a flat spread.",
+		position = 16
+	)
+	default boolean weightedTiming()
+	{
+		return true;
+	}
+
+	@ConfigItem(
+		keyName = "bankRestock",
+		name = "Bank for alch items",
+		description = "On Draynor, Varrock, Canifis, Falador, Seers, and Ardougne, bank for nature runes and the alch items when you run out.",
+		position = 17
+	)
+	default boolean bankRestock()
+	{
+		return false;
+	}
+
+	@ConfigItem(
+		keyName = "camelotTeleport",
+		name = "Seers teleport",
+		description = "On the Seers course, cast the Seers Camelot teleport when you are on the ground and away from the wall. Needs the Kandarin hard diary.",
+		position = 18
+	)
+	default boolean camelotTeleport()
+	{
+		return false;
+	}
+
+	@ConfigItem(
+		keyName = "summerPie",
+		name = "Summer pies",
+		description = "Eat a summer pie when your Agility boost is below the level.",
+		position = 19
+	)
+	default boolean summerPie()
+	{
+		return false;
+	}
+
+	@Range(min = 1, max = 99)
+	@ConfigItem(
+		keyName = "pieLevel",
+		name = "Pie below",
+		description = "Eat when boosted Agility is below this.",
+		position = 20
+	)
+	default int pieLevel()
+	{
+		return 80;
+	}
+
+	@ConfigItem(
+		keyName = "stopWithoutPies",
+		name = "Stop without pies",
+		description = "Stop the run when summer pies are on and you have none left.",
+		position = 21
+	)
+	default boolean stopWithoutPies()
+	{
+		return true;
+	}
+
+	@Range(min = 1, max = 28)
+	@ConfigItem(
+		keyName = "markStack",
+		name = "Ardougne mark stack",
+		description = "At Ardougne, leave the mark until the pile reaches this many. 1 picks up every mark.",
+		position = 22
+	)
+	default int markStack()
+	{
+		return 1;
+	}
+
+	@ConfigItem(
+		keyName = "pickupCoins",
+		name = "Pick up coins",
+		description = "Pick up coins on the obstacle you are standing on.",
+		position = 23
+	)
+	default boolean pickupCoins()
+	{
+		return false;
+	}
+
+	@Range(min = 0, max = 99)
+	@ConfigItem(
+		keyName = "stopAt",
+		name = "Stop at hitpoints",
+		description = "Stop the run at or below this many hitpoints. 0 never stops for hitpoints.",
+		position = 24
+	)
+	default int stopAt()
+	{
+		return 0;
+	}
+
+	@ConfigItem(
 		keyName = "useBreaks",
 		name = "Use break handler",
 		description = "Follow VitaLite's Break Handler while a course is running.",
-		position = 16
+		position = 25
 	)
 	default boolean useBreaks()
 	{

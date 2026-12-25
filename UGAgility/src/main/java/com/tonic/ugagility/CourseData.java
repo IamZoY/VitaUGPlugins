@@ -258,6 +258,27 @@ enum CourseData
 		return false;
 	}
 
+	int bankObjectId()
+	{
+		switch (this)
+		{
+			case DRAYNOR:
+				return 10355;
+			case VARROCK:
+				return 10583;
+			case CANIFIS:
+				return 24347;
+			case FALADOR:
+				return 24101;
+			case SEERS:
+				return 25808;
+			case ARDOUGNE:
+				return 10355;
+			default:
+				return 0;
+		}
+	}
+
 	private static int[] ids(int... values)
 	{
 		int[] copy = Arrays.copyOf(values, values.length);
