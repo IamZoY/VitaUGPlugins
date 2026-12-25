@@ -4,12 +4,17 @@ import com.google.inject.Provides;
 import com.tonic.Logger;
 import com.tonic.Static;
 import com.tonic.api.entities.NpcAPI;
+import com.tonic.api.entities.TileObjectAPI;
 import com.tonic.api.game.CombatAPI;
 import com.tonic.api.game.MovementAPI;
+import com.tonic.api.game.WorldsAPI;
 import com.tonic.api.widgets.InventoryAPI;
+import com.tonic.api.widgets.ShopAPI;
 import com.tonic.data.wrappers.ItemEx;
 import com.tonic.data.wrappers.NpcEx;
 import com.tonic.data.wrappers.PlayerEx;
+import com.tonic.data.wrappers.TileObjectEx;
+import com.tonic.util.handler.StepHandler;
 import com.tonic.queries.NpcQuery;
 import com.tonic.services.GameManager;
 import com.tonic.services.breakhandler.BreakHandler;
@@ -89,7 +94,10 @@ public class VitaBlackjackPlugin extends VitaPlugin
 	{
 		SUCCESS,
 		FAIL,
-		POUCH
+		POUCH,
+		COMBAT,
+		SEEN,
+		STUCK
 	}
 
 	private volatile boolean running;
@@ -111,6 +119,12 @@ public class VitaBlackjackPlugin extends VitaPlugin
 	private volatile String status = "Idle";
 	private volatile NpcEx currentTarget;
 	private volatile int knockouts;
+	private volatile int nextEatAt;
+	private volatile boolean combatEscape;
+	private volatile int reachFails;
+	private volatile int startCoins;
+	private volatile long runStartedAt;
+	private StepHandler hopHandler;
 
 	private final Set<String> knockoutTargets = Collections.newSetFromMap(new ConcurrentHashMap<>());
 
@@ -164,7 +178,27 @@ public class VitaBlackjackPlugin extends VitaPlugin
 		{
 			status = "Starting";
 			warnedNoFood = false;
+			nextEatAt = rollEat();
+			runStartedAt = System.currentTimeMillis();
+			startCoins = coinCount();
+			combatEscape = false;
+			reachFails = 0;
+			hopHandler = null;
 		}
+	}
+
+	int getCoinsPerHour()
+	{
+		if (!running || runStartedAt <= 0)
+		{
+			return 0;
+		}
+		long elapsed = System.currentTimeMillis() - runStartedAt;
+		if (elapsed < 1000)
+		{
+			return 0;
+		}
+		return (int) ((coinCount() - startCoins) * 3600000L / elapsed);
 	}
 
 	boolean isRunning()
@@ -296,6 +330,32 @@ public class VitaBlackjackPlugin extends VitaPlugin
 			return;
 		}
 
+		WorldPoint here = local.getWorldPoint();
+		if (here != null && here.getPlane() > 0)
+		{
+			climb(false);
+			nextActionTick = now + 2;
+			status = "Climbing down";
+			combatEscape = false;
+			return;
+		}
+		if (combatEscape || (config.escapeCombat() && target != null && inCombatWith(target) && knockoutFailed))
+		{
+			if (tryEscape(here))
+			{
+				nextActionTick = now + 2;
+				return;
+			}
+		}
+		if (config.buyWine() && !hasWine())
+		{
+			if (tryWine(here))
+			{
+				nextActionTick = now + 2;
+				return;
+			}
+		}
+
 		if (tryEat())
 		{
 			nextActionTick = now + 3;
@@ -341,7 +401,8 @@ public class VitaBlackjackPlugin extends VitaPlugin
 		beginSwing(now);
 		skipSecond = config.randomMiss() && ThreadLocalRandom.current().nextInt(100) < 35;
 		phase = Phase.INTERRUPT;
-		nextActionTick = now + 1;
+		int extra = config.varyTiming() && ThreadLocalRandom.current().nextInt(100) < 65 ? 1 : 0;
+		nextActionTick = now + 1 + extra;
 		status = "Knock-out";
 	}
 
@@ -479,7 +540,11 @@ public class VitaBlackjackPlugin extends VitaPlugin
 	private boolean tryEat()
 	{
 		int health = CombatAPI.getHealth();
-		if (health <= 0 || health > config.eatAt())
+		if (nextEatAt <= 0)
+		{
+			nextEatAt = rollEat();
+		}
+		if (health <= 0 || health > nextEatAt)
 		{
 			return false;
 		}
@@ -497,6 +562,7 @@ public class VitaBlackjackPlugin extends VitaPlugin
 		}
 
 		warnedNoFood = false;
+		nextEatAt = rollEat();
 		ClickManagerUtil.queueClickBox(food);
 		if (food.hasAction("Eat"))
 		{
@@ -741,6 +807,28 @@ public class VitaBlackjackPlugin extends VitaPlugin
 		else if (outcome == Outcome.FAIL)
 		{
 			noteFail(now);
+			reachFails = 0;
+		}
+		else if (outcome == Outcome.COMBAT)
+		{
+			combatEscape = true;
+			phase = Phase.KNOCK;
+			status = "In combat";
+		}
+		else if (outcome == Outcome.SEEN)
+		{
+			lockedIndex = -1;
+			status = "Seen";
+		}
+		else if (outcome == Outcome.STUCK)
+		{
+			reachFails++;
+			if (reachFails >= 3)
+			{
+				lockedIndex = -1;
+				reachFails = 0;
+				status = "Can't reach";
+			}
 		}
 		else if (outcome == Outcome.POUCH)
 		{
@@ -797,6 +885,18 @@ public class VitaBlackjackPlugin extends VitaPlugin
 		if (!isPlayerChat(type) && message.contains("coin pouch") && (message.contains("empty") || message.contains("full")))
 		{
 			return Outcome.POUCH;
+		}
+		if (!isPlayerChat(type) && message.contains("during combat"))
+		{
+			return Outcome.COMBAT;
+		}
+		if (!isPlayerChat(type) && message.contains("shouldn't do this here"))
+		{
+			return Outcome.SEEN;
+		}
+		if (!isPlayerChat(type) && message.contains("can't reach"))
+		{
+			return Outcome.STUCK;
 		}
 		return null;
 	}
@@ -870,6 +970,120 @@ public class VitaBlackjackPlugin extends VitaPlugin
 		}
 	}
 
+	private boolean tryEscape(WorldPoint here)
+	{
+		BlackjackHouse house = BlackjackHouse.roomAt(here);
+		if (house != null)
+		{
+			TileObjectEx curtain = TileObjectAPI.search().withId(BlackjackHouse.CLOSED_CURTAIN).nearest();
+			if (curtain != null && curtain.getWorldPoint() != null && curtain.getWorldPoint().distanceTo(house.curtain) <= 2)
+			{
+				ClickManagerUtil.queueClickBox(curtain);
+				curtain.interact("Open");
+				status = "Opening curtain";
+				return true;
+			}
+		}
+		if (climb(true))
+		{
+			status = "Climbing out";
+			return true;
+		}
+		WorldPoint escape = here.distanceTo(BlackjackHouse.THUG_ESCAPE) < here.distanceTo(BlackjackHouse.BANDIT_ESCAPE)
+			? BlackjackHouse.THUG_ESCAPE : BlackjackHouse.BANDIT_ESCAPE;
+		MovementAPI.walkToWorldPoint(escape);
+		status = "Leaving combat";
+		return true;
+	}
+
+	private boolean climb(boolean up)
+	{
+		TileObjectEx stairs = TileObjectAPI.search().withId(BlackjackHouse.THUG_STAIRS, BlackjackHouse.BANDIT_LADDER).nearest();
+		if (stairs == null || stairs.getWorldPoint() == null || stairs.getWorldPoint().distanceTo(PlayerEx.getLocal().getWorldPoint()) > 20)
+		{
+			return false;
+		}
+		ClickManagerUtil.queueClickBox(stairs);
+		stairs.interact(up ? "Climb-up" : "Climb-down", "Climb");
+		return true;
+	}
+
+	private boolean tryWine(WorldPoint here)
+	{
+		ItemEx jug = InventoryAPI.search().withName("Jug").first();
+		if (jug != null && jug.hasAction("Drop"))
+		{
+			jug.interact("Drop");
+			status = "Dropping jug";
+			return true;
+		}
+		if (hopHandler != null)
+		{
+			if (hopHandler.step())
+			{
+				status = "Hopping";
+				return true;
+			}
+			hopHandler = null;
+		}
+		if (ShopAPI.isOpen())
+		{
+			if (ShopAPI.getStockQuantity("Jug of wine") <= 0)
+			{
+				ShopAPI.close();
+				hopHandler = WorldsAPI.hopNextMembers();
+				status = "Shop empty";
+				return hopHandler != null;
+			}
+			ShopAPI.buy10("Jug of wine");
+			status = "Buying wine";
+			return true;
+		}
+		if (InventoryAPI.search().withName("Coins").getQuantity() <= 0)
+		{
+			return false;
+		}
+		NpcEx barman = NpcAPI.search().withName("Ali the Barman").nearest();
+		if (barman != null && barman.getWorldPoint() != null && barman.getWorldPoint().distanceTo(here) <= 8)
+		{
+			ClickManagerUtil.queueClickBox(barman);
+			barman.interact("Trade");
+			status = "Opening bar";
+			return true;
+		}
+		if (barman != null && barman.getInteractionPoint() != null)
+		{
+			MovementAPI.walkToWorldPoint(barman.getInteractionPoint());
+		}
+		else
+		{
+			MovementAPI.walkToWorldPoint(BlackjackHouse.BAR);
+		}
+		status = "Walking to bar";
+		return true;
+	}
+
+	private boolean hasWine()
+	{
+		return InventoryAPI.search().withName("Jug of wine").count() > 0;
+	}
+
+	private int coinCount()
+	{
+		return InventoryAPI.search().withName("Coins").getQuantity();
+	}
+
+	private int rollEat()
+	{
+		int low = Math.min(config.eatAt(), config.eatMax());
+		int high = Math.max(config.eatAt(), config.eatMax());
+		if (low == high)
+		{
+			return low;
+		}
+		return low + ThreadLocalRandom.current().nextInt(high - low + 1);
+	}
+
 	private void resetCycle()
 	{
 		pickpocketUntilTick = 0;
@@ -884,6 +1098,8 @@ public class VitaBlackjackPlugin extends VitaPlugin
 		combatPaused = false;
 		skipSecond = false;
 		phase = Phase.KNOCK;
+		combatEscape = false;
+		hopHandler = null;
 		knockoutTargets.clear();
 	}
 }

@@ -1,6 +1,6 @@
 {
   "name": "VitaUGPlugins",
-  "sequence": 5,
+  "sequence": 6,
   "plugins": [
     {
       "id": "ugblackjack",
@@ -8,12 +8,12 @@
       "author": "IamZoY",
       "description": "One-click blackjack, auto eat, and optional full knockout automation for Menaphite Thugs, Bandits and other blackjack NPCs.",
       "tags": ["vita", "blackjack", "thieving", "menaphite", "thug", "bandit"],
-      "version": "1.0.0",
+      "version": "1.1.0",
       "minVita": "1.13.6_8",
       "requires": [],
-      "url": "https://github.com/IamZoY/VitaUGPlugins/releases/download/v1.0.0/UGBlackjack-1.0.0.jar",
-      "sha256": "78fe13e0b151631db627d7241ea35594759a2c78cf7acc5ab240f4c3b0ed2fcf",
-      "size": 39801,
+      "url": "https://github.com/IamZoY/VitaUGPlugins/releases/download/ugblackjack-1.1.0/UGBlackjack-1.1.0.jar",
+      "sha256": "d1b14aee33210558c8a9dedfba285cc9bc1fdd33b463431cc2c22ea46e77f12f",
+      "size": 44655,
       "source": "https://github.com/IamZoY/VitaUGPlugins/tree/main/UGBlackjack",
       "readme": "https://github.com/IamZoY/VitaUGPlugins/blob/main/UGBlackjack/README.md",
       "icon": "https://raw.githubusercontent.com/IamZoY/VitaUGPlugins/HEAD/icons/ugblackjack.png",

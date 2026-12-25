@@ -89,8 +89,8 @@ public interface VitaBlackjackConfig extends Config
 	@Range(min = 1, max = 99)
 	@ConfigItem(
 		keyName = "eatAt",
-		name = "Eat at HP",
-		description = "Eat when your hitpoints are this value or lower.",
+		name = "Eat from HP",
+		description = "Lowest hitpoints that can trigger a sip or bite. The actual line is rolled between this and Eat up to.",
 		position = 11
 	)
 	default int eatAt()
@@ -98,11 +98,23 @@ public interface VitaBlackjackConfig extends Config
 		return 15;
 	}
 
+	@Range(min = 1, max = 99)
+	@ConfigItem(
+		keyName = "eatMax",
+		name = "Eat up to HP",
+		description = "Highest hitpoints that can trigger food. Each eat rolls a new line in this range.",
+		position = 12
+	)
+	default int eatMax()
+	{
+		return 30;
+	}
+
 	@ConfigItem(
 		keyName = "foods",
 		name = "Foods",
 		description = "Comma-separated food names, tried in order. Eat and Drink both work, so Jug of wine is fine. Leave empty to eat the first item with an Eat action.",
-		position = 12
+		position = 13
 	)
 	default String foods()
 	{
@@ -156,10 +168,43 @@ public interface VitaBlackjackConfig extends Config
 	}
 
 	@ConfigItem(
+		keyName = "escapeCombat",
+		name = "Climb out of combat",
+		description = "If the bandit starts real combat, open the curtain and climb the Pollnivneach stairs or ladder, wait, then come back down.",
+		position = 24
+	)
+	default boolean escapeCombat()
+	{
+		return true;
+	}
+
+	@ConfigItem(
+		keyName = "buyWine",
+		name = "Buy jugs of wine",
+		description = "When you are out of wine, drop empty jugs and buy more from Ali the Barman. Hops if his stock is empty.",
+		position = 25
+	)
+	default boolean buyWine()
+	{
+		return false;
+	}
+
+	@ConfigItem(
+		keyName = "varyTiming",
+		name = "Vary knockout timing",
+		description = "Wait 0 or 1 extra tick, clustered on 1, before a new knock-out. The two pickpockets stay fast.",
+		position = 26
+	)
+	default boolean varyTiming()
+	{
+		return true;
+	}
+
+	@ConfigItem(
 		keyName = "useBreaks",
 		name = "Use break handler",
 		description = "While full automation is started, follow the built-in Break Handler schedule.",
-		position = 24
+		position = 27
 	)
 	default boolean useBreaks()
 	{

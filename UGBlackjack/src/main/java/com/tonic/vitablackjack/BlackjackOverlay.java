@@ -65,6 +65,13 @@ public class BlackjackOverlay extends Overlay
 			.left("Knockouts")
 			.right(Integer.toString(plugin.getKnockouts()))
 			.build());
+		if (plugin.isRunning())
+		{
+			panel.getChildren().add(LineComponent.builder()
+				.left("Coins/hr")
+				.right(Integer.toString(plugin.getCoinsPerHour()))
+				.build());
+		}
 		return panel.render(graphics);
 	}
 }
