@@ -228,6 +228,12 @@ public class UGAgilityPlugin extends VitaPlugin
 			status = "Break";
 			return;
 		}
+		if (config.stopAt() > 0 && CombatAPI.getHealth() <= config.stopAt())
+		{
+			setRunning(false);
+			status = "Hitpoints low";
+			return;
+		}
 		if (!MovementAPI.isRunEnabled() && MovementAPI.getRunEnergy() > 5)
 		{
 			MovementAPI.toggleRun();
@@ -262,14 +268,12 @@ public class UGAgilityPlugin extends VitaPlugin
 			}
 		}
 
-		if (config.stopAt() > 0 && CombatAPI.getHealth() <= config.stopAt())
-		{
-			status = "Hitpoints low";
-			setRunning(false);
-			return;
-		}
 		if (tryPie())
 		{
+			if (!running)
+			{
+				return;
+			}
 			reactionRolled = false;
 			nextActionTick = now + 2 + roll(0, config.varyTiming() ? 1 : 0);
 			status = "Summer pie";
@@ -448,18 +452,16 @@ public class UGAgilityPlugin extends VitaPlugin
 
 	private boolean tryMark(CourseData course, WorldPoint here)
 	{
-		TileItemEx mark = TileItemAPI.search().withName("Mark of grace").nearest();
-		if (mark == null || InventoryAPI.isFull() || GameManager.getTickCount() < skipMarksUntil)
+		if (GameManager.getTickCount() < skipMarksUntil)
 		{
 			return false;
 		}
-		WorldPoint tile = mark.getWorldPoint();
-		if (tile == null || tile.distanceTo(here) > 8)
+		if (InventoryAPI.isFull() && InventoryAPI.search().withName("Mark of grace").count() == 0)
 		{
 			return false;
 		}
-		ObstacleStep step = course.stepAt(here);
-		if (step != null && !step.contains(tile))
+		TileItemEx mark = groundItemOnStep(course, here, "Mark of grace", 0);
+		if (mark == null)
 		{
 			return false;
 		}
@@ -720,10 +722,10 @@ public class UGAgilityPlugin extends VitaPlugin
 		ItemEx pie = pieItem();
 		if (pie == null)
 		{
-			if (config.stopWithoutPies() && agility < config.pieLevel())
+			if (config.stopWithoutPies())
 			{
-				status = "Out of summer pies";
 				setRunning(false);
+				status = "Out of summer pies";
 			}
 			return false;
 		}
@@ -737,12 +739,21 @@ public class UGAgilityPlugin extends VitaPlugin
 
 	private ItemEx pieItem()
 	{
-		ItemEx whole = InventoryAPI.search().withName("Summer pie").first();
-		if (whole != null)
+		for (ItemEx item : InventoryAPI.search().withName("Summer pie").collect())
 		{
-			return whole;
+			if (!item.isNoted() && item.hasAction("Eat"))
+			{
+				return item;
+			}
 		}
-		return InventoryAPI.search().withName("Half a summer pie").first();
+		for (ItemEx item : InventoryAPI.search().withName("Half a summer pie").collect())
+		{
+			if (!item.isNoted() && item.hasAction("Eat"))
+			{
+				return item;
+			}
+		}
+		return null;
 	}
 
 	private boolean tryTeleport(CourseData course, WorldPoint here)
@@ -779,7 +790,7 @@ public class UGAgilityPlugin extends VitaPlugin
 			}
 			return false;
 		}
-		boolean needRunes = InventoryAPI.search().withName("Nature rune").count() == 0;
+		boolean needRunes = !hasUnnoted("Nature rune");
 		boolean needItem = alchItem() == null && split(config.alchItems()).length > 0;
 		if (!needRunes && !needItem)
 		{
@@ -809,9 +820,23 @@ public class UGAgilityPlugin extends VitaPlugin
 			status = "Restocking";
 			return true;
 		}
+		if ((needRunes || needItem) && InventoryAPI.isFull() && junkItem() == null)
+		{
+			ItemEx mark = InventoryAPI.search().withName("Mark of grace").first();
+			if (mark != null)
+			{
+				BankAPI.deposit(mark.getId(), -1);
+				status = "Restocking";
+				return true;
+			}
+			restockGaveUp = true;
+			status = "Inventory full";
+			BankAPI.close();
+			return true;
+		}
 		if (needRunes)
 		{
-			if (!BankAPI.contains("Nature rune"))
+			if (!bankHas("Nature rune"))
 			{
 				restockGaveUp = true;
 				status = "Out of nature runes";
@@ -823,7 +848,7 @@ public class UGAgilityPlugin extends VitaPlugin
 			return true;
 		}
 		String alchName = split(config.alchItems())[0];
-		if (!BankAPI.contains(alchName))
+		if (!bankHas(alchName))
 		{
 			restockGaveUp = true;
 			status = "Out of alch items";
@@ -837,17 +862,12 @@ public class UGAgilityPlugin extends VitaPlugin
 
 	private boolean tryCoins(CourseData course, WorldPoint here)
 	{
-		TileItemEx coins = TileItemAPI.search().withName("Coins").nearest();
-		if (coins == null || coins.getWorldPoint() == null || InventoryAPI.isFull())
+		if (InventoryAPI.isFull() && InventoryAPI.search().withName("Coins").count() == 0)
 		{
 			return false;
 		}
-		if (coins.getWorldPoint().distanceTo(here) > 2)
-		{
-			return false;
-		}
-		ObstacleStep step = course.stepAt(here);
-		if (step != null && !step.contains(coins.getWorldPoint()))
+		TileItemEx coins = groundItemOnStep(course, here, "Coins", 2);
+		if (coins == null)
 		{
 			return false;
 		}
@@ -856,11 +876,45 @@ public class UGAgilityPlugin extends VitaPlugin
 		return true;
 	}
 
+	private TileItemEx groundItemOnStep(CourseData course, WorldPoint here, String name, int maxDistance)
+	{
+		ObstacleStep step = course.stepAt(here);
+		TileItemEx best = null;
+		int bestDistance = Integer.MAX_VALUE;
+		for (TileItemEx item : TileItemAPI.search().withName(name).collect())
+		{
+			WorldPoint tile = item.getWorldPoint();
+			if (tile == null)
+			{
+				continue;
+			}
+			if (step != null && !step.contains(tile))
+			{
+				continue;
+			}
+			int distance = tile.distanceTo(here);
+			if (maxDistance > 0 && distance > maxDistance)
+			{
+				continue;
+			}
+			if (step == null && distance > 8)
+			{
+				continue;
+			}
+			if (distance < bestDistance)
+			{
+				bestDistance = distance;
+				best = item;
+			}
+		}
+		return best;
+	}
+
 	private ItemEx junkItem()
 	{
 		for (ItemEx item : InventoryAPI.search().collect())
 		{
-			if (item.getName() != null && !keepItem(item.getName()))
+			if (item.getName() != null && !keepItem(item))
 			{
 				return item;
 			}
@@ -868,11 +922,33 @@ public class UGAgilityPlugin extends VitaPlugin
 		return null;
 	}
 
-	private boolean keepItem(String name)
+	private boolean hasUnnoted(String name)
 	{
-		String lower = name.toLowerCase();
-		if (lower.contains("nature rune") || lower.contains("law rune") || lower.contains("mark of grace")
-			|| lower.contains("summer pie") || lower.contains("stamina") || lower.contains("energy potion")
+		for (ItemEx item : InventoryAPI.search().withName(name).collect())
+		{
+			if (!item.isNoted())
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private boolean bankHas(String name)
+	{
+		ItemEx item = BankAPI.search().withName(name).first();
+		return item != null && item.getQuantity() > 0;
+	}
+
+	private boolean keepItem(ItemEx item)
+	{
+		if (item.isNoted() && item.getName().toLowerCase().endsWith(" rune"))
+		{
+			return false;
+		}
+		String lower = item.getName().toLowerCase();
+		if (lower.endsWith(" rune") || lower.contains("mark of grace")
+			|| lower.contains("summer pie") || lower.contains("stamina") || lower.contains("energy")
 			|| lower.contains("jug of wine"))
 		{
 			return true;
