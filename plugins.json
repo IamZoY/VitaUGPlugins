@@ -1,6 +1,6 @@
 {
   "name": "VitaUGPlugins",
-  "sequence": 1,
+  "sequence": 2,
   "plugins": [
     {
       "id": "ugblackjack",
@@ -17,6 +17,23 @@
       "source": "https://github.com/IamZoY/VitaUGPlugins/tree/main/UGBlackjack",
       "readme": "https://github.com/IamZoY/VitaUGPlugins/blob/main/UGBlackjack/README.md",
       "icon": "https://raw.githubusercontent.com/IamZoY/VitaUGPlugins/HEAD/icons/ugblackjack.png",
+      "iconSha256": "b6a84984d202a3fcd12cf4107a1efc5863a8d8f1ce986ec2814da9cfab909f3d"
+    },
+    {
+      "id": "ugagility",
+      "name": "UG Agility",
+      "author": "IamZoY",
+      "description": "One-click agility obstacles, optional full course runs, mark of grace pickup, and high alchemy between obstacles.",
+      "tags": ["vita", "agility", "rooftop", "marks", "alch"],
+      "version": "1.0.0",
+      "minVita": "1.13.6_8",
+      "requires": [],
+      "url": "https://github.com/IamZoY/VitaUGPlugins/releases/download/ugagility-1.0.0/UGAgility-1.0.0.jar",
+      "sha256": "9dca242d69f47fe24e542691a301eab8d76edb9bf7baf0b0e43ecff4dba11828",
+      "size": 38380,
+      "source": "https://github.com/IamZoY/VitaUGPlugins/tree/main/UGAgility",
+      "readme": "https://github.com/IamZoY/VitaUGPlugins/blob/main/UGAgility/README.md",
+      "icon": "https://raw.githubusercontent.com/IamZoY/VitaUGPlugins/HEAD/icons/ugagility.png",
       "iconSha256": "b6a84984d202a3fcd12cf4107a1efc5863a8d8f1ce986ec2814da9cfab909f3d"
     }
   ]
