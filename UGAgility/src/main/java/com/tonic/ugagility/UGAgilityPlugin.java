@@ -19,6 +19,7 @@ import com.tonic.services.breakhandler.BreakHandler;
 import com.tonic.util.ClickManagerUtil;
 import com.tonic.util.VitaPlugin;
 import java.util.Arrays;
+import java.util.concurrent.ThreadLocalRandom;
 import javax.inject.Inject;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
@@ -74,6 +75,10 @@ public class UGAgilityPlugin extends VitaPlugin
 	private volatile String courseLabel = "";
 	private volatile boolean delayArmed;
 	private volatile int skipMarksUntil;
+	private volatile int alchNotBefore = Integer.MIN_VALUE;
+	private boolean reactionRolled;
+	private boolean skipAlchThisMove;
+	private boolean wasMoving;
 	private boolean wasOnDelayTile;
 
 	@Provides
@@ -192,25 +197,45 @@ public class UGAgilityPlugin extends VitaPlugin
 		}
 
 		boolean moving = MovementAPI.isMoving() || !local.isIdle();
-		if (moving && tryAlch(now))
+		if (moving && !wasMoving)
 		{
-			status = "High alch";
-			return;
+			skipAlchThisMove = config.varyTiming() && rollPercent() >= config.alchChance();
+			alchNotBefore = now + roll(0, config.varyTiming() ? config.alchDelay() : 0);
 		}
+		wasMoving = moving;
 		if (moving)
 		{
+			reactionRolled = false;
+			if (tryAlch(now))
+			{
+				status = "High alch";
+			}
 			return;
+		}
+
+		if (!reactionRolled)
+		{
+			reactionRolled = true;
+			int wait = rollReaction(CombatAPI.getHealth() <= config.eatAt());
+			if (wait > 0)
+			{
+				nextActionTick = now + wait;
+				status = "Waiting";
+				return;
+			}
 		}
 
 		if (config.autoEat() && tryEat())
 		{
-			nextActionTick = now + 3;
+			reactionRolled = false;
+			nextActionTick = now + 2 + roll(1, config.varyTiming() ? 3 : 1);
 			status = "Eating";
 			return;
 		}
 		if (config.drinkStamina() && tryStamina())
 		{
-			nextActionTick = now + 2;
+			reactionRolled = false;
+			nextActionTick = now + 1 + roll(1, config.varyTiming() ? 2 : 1);
 			status = "Drinking";
 			return;
 		}
@@ -220,7 +245,8 @@ public class UGAgilityPlugin extends VitaPlugin
 		}
 		if (config.pickupMarks() && tryMark(course, here))
 		{
-			nextActionTick = now + 2;
+			reactionRolled = false;
+			nextActionTick = now + 1 + roll(1, config.varyTiming() ? 3 : 1);
 			status = "Mark of grace";
 			return;
 		}
@@ -233,6 +259,7 @@ public class UGAgilityPlugin extends VitaPlugin
 		}
 		ClickManagerUtil.queueClickBox(obstacle);
 		obstacle.interact(0);
+		reactionRolled = false;
 		nextActionTick = now + 1;
 		status = course.label;
 	}
@@ -273,8 +300,8 @@ public class UGAgilityPlugin extends VitaPlugin
 		if (event.getHitsplat() != null && event.getHitsplat().isMine() && event.getActor() == client.getLocalPlayer())
 		{
 			int now = GameManager.getTickCount();
-			nextActionTick = now + 2;
-			skipMarksUntil = now + 6;
+			nextActionTick = now + 2 + roll(0, config.varyTiming() ? 2 : 0);
+			skipMarksUntil = now + 6 + roll(0, config.varyTiming() ? 3 : 0);
 			status = "Failed obstacle";
 		}
 	}
@@ -316,7 +343,7 @@ public class UGAgilityPlugin extends VitaPlugin
 
 	private boolean tryAlch(int now)
 	{
-		if (!config.highAlch() || now - lastAlchTick < 5)
+		if (!config.highAlch() || skipAlchThisMove || now < alchNotBefore || now - lastAlchTick < 5)
 		{
 			return false;
 		}
@@ -600,6 +627,43 @@ public class UGAgilityPlugin extends VitaPlugin
 		courseLabel = "";
 		delayArmed = false;
 		wasOnDelayTile = false;
+		wasMoving = false;
+		reactionRolled = false;
+		skipAlchThisMove = false;
 		skipMarksUntil = 0;
+	}
+
+	private int rollReaction(boolean urgent)
+	{
+		if (!config.varyTiming())
+		{
+			return 0;
+		}
+		if (urgent)
+		{
+			return roll(0, 1);
+		}
+		int wait = roll(config.reactMin(), config.reactMax());
+		if (rollPercent() < config.longPause())
+		{
+			wait += roll(2, 4);
+		}
+		return wait;
+	}
+
+	private static int roll(int min, int max)
+	{
+		int low = Math.max(0, Math.min(min, max));
+		int high = Math.max(low, Math.max(min, max));
+		if (low == high)
+		{
+			return low;
+		}
+		return low + ThreadLocalRandom.current().nextInt(high - low + 1);
+	}
+
+	private static int rollPercent()
+	{
+		return ThreadLocalRandom.current().nextInt(100);
 	}
 }

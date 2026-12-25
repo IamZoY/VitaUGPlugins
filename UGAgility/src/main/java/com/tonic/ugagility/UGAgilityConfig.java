@@ -121,10 +121,81 @@ public interface UGAgilityConfig extends Config
 	}
 
 	@ConfigItem(
+		keyName = "varyTiming",
+		name = "Vary timing",
+		description = "Wait a freshly rolled number of ticks before each click, mark, and alch. The wait is not the same every obstacle.",
+		position = 10
+	)
+	default boolean varyTiming()
+	{
+		return true;
+	}
+
+	@Range(min = 0, max = 5)
+	@ConfigItem(
+		keyName = "reactMin",
+		name = "Min reaction ticks",
+		description = "Shortest extra wait after you stop moving.",
+		position = 11
+	)
+	default int reactMin()
+	{
+		return 0;
+	}
+
+	@Range(min = 0, max = 8)
+	@ConfigItem(
+		keyName = "reactMax",
+		name = "Max reaction ticks",
+		description = "Longest normal extra wait after you stop moving.",
+		position = 12
+	)
+	default int reactMax()
+	{
+		return 2;
+	}
+
+	@Range(min = 0, max = 50)
+	@ConfigItem(
+		keyName = "longPause",
+		name = "Long pause chance",
+		description = "Percent chance to add a longer pause on top of the normal wait.",
+		position = 13
+	)
+	default int longPause()
+	{
+		return 8;
+	}
+
+	@Range(min = 0, max = 100)
+	@ConfigItem(
+		keyName = "alchChance",
+		name = "Alch chance",
+		description = "Percent chance to alch on a given obstacle. 100 alchs every time the cooldown allows.",
+		position = 14
+	)
+	default int alchChance()
+	{
+		return 70;
+	}
+
+	@Range(min = 0, max = 4)
+	@ConfigItem(
+		keyName = "alchDelay",
+		name = "Alch delay",
+		description = "Extra ticks, rolled from 0 to this number, after you start moving before the alch goes out.",
+		position = 15
+	)
+	default int alchDelay()
+	{
+		return 2;
+	}
+
+	@ConfigItem(
 		keyName = "useBreaks",
 		name = "Use break handler",
 		description = "Follow VitaLite's Break Handler while a course is running.",
-		position = 10
+		position = 16
 	)
 	default boolean useBreaks()
 	{

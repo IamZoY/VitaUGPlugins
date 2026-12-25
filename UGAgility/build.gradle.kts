@@ -5,7 +5,7 @@ plugins {
 }
 
 group = "com.tonic.ugagility"
-version = "1.0.0"
+version = "1.0.1"
 
 base {
     archivesName.set("UGAgility")
